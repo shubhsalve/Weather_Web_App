@@ -1,65 +1,155 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+"use client";
+
+import { useState, useEffect } from "react";
+import CurrentWeather from "../components/CurrentWeather";
+import HighlightGrid from "../components/HighlightGrid";
+import ForecastList from "../components/ForecastList";
+import OverviewChart from "../components/OverviewChart";
+
+import { getWeatherData } from "../lib/weather";
+import { WeatherData, GeocodingResult } from "../lib/types";
 
 export default function Home() {
+  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [city, setCity] = useState<GeocodingResult | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const fetchWeather = async (lat: number, lon: number) => {
+    setLoading(true);
+    try {
+      setLoading(true);
+      const data = await getWeatherData(lat, lon);
+      setWeather(data);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadDefaultCity = () => {
+    const defaultCity = {
+      id: 4155751,
+      name: "Florida",
+      latitude: 27.6648,
+      longitude: -81.5158,
+      country: "United States",
+      admin1: "Florida"
+    };
+    setCity(defaultCity);
+    fetchWeather(defaultCity.latitude, defaultCity.longitude);
+  };
+
+  useEffect(() => {
+    // 1. Try Browser Geolocation
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          const { latitude, longitude } = position.coords;
+          try {
+            const { reverseGeocode } = await import("../lib/weather");
+            const cityData = await reverseGeocode(latitude, longitude);
+
+            if (cityData) {
+              setCity(cityData);
+              fetchWeather(cityData.latitude, cityData.longitude);
+            } else {
+              // Fallback: Use coords with generic name
+              setCity({ id: 0, name: "Current Location", latitude, longitude, country: "" });
+              fetchWeather(latitude, longitude);
+            }
+          } catch (error) {
+            console.error(error);
+            tryIpLocation();
+          }
+        },
+        (error) => {
+          console.warn("Geolocation denied/failed, trying IP location...", error);
+          tryIpLocation();
+        }
+      );
+    } else {
+      tryIpLocation();
+    }
+  }, []);
+
+  const tryIpLocation = async () => {
+    try {
+      const { getIpLocation } = await import("../lib/weather");
+      const cityData = await getIpLocation();
+      if (cityData) {
+        setCity(cityData);
+        fetchWeather(cityData.latitude, cityData.longitude);
+      } else {
+        loadDefaultCity();
+      }
+    } catch (e) {
+      console.error(e);
+      loadDefaultCity();
+    }
+  };
+
+  if (loading || !weather || !city) {
+    return (
+      <div style={{ height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", color: "white" }}>
+        Loading Dashboard...
+      </div>
+    );
+  }
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>To get started, edit the page.tsx file.</h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+    <div style={{ display: "flex", minHeight: "100vh" }}>
+
+      <main style={{
+        flex: 1,
+        padding: "1.5rem",
+        height: "100vh",
+        overflowY: "auto", // Allow scrolling
+        overflowX: "hidden",
+        display: "flex",
+        gap: "1.5rem",
+        maxWidth: "1800px",
+        margin: "0 auto",
+        alignItems: "flex-start" // Alignment change
+      }}>
+
+        {/* Left Column */}
+        <div style={{ flex: "1", display: "flex", flexDirection: "column", gap: "1.5rem", minWidth: "0" }}>
+
+          {/* Current Weather */}
+          <div style={{ flex: "0 0 auto" }}>
+            <CurrentWeather
+              data={weather}
+              city={city}
+              onLocationSelect={(newCity) => {
+                setCity(newCity);
+                fetchWeather(newCity.latitude, newCity.longitude);
+              }}
             />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+          </div>
+
+          {/* Forecast List - Fills remaining space */}
+          <div style={{ flex: "1", minHeight: "0", overflow: "hidden" }}>
+            <ForecastList data={weather} />
+          </div>
+
         </div>
+
+        {/* Right Column */}
+        <div style={{ flex: "2.5", display: "flex", flexDirection: "column", gap: "1.5rem", minWidth: "0" }}>
+
+          {/* Overview Chart */}
+          <div style={{ flex: "0 0 auto" }}>
+            <OverviewChart lat={city.latitude} lon={city.longitude} />
+          </div>
+
+          {/* Highlights */}
+          <div style={{ flex: "1", minHeight: "0", display: "flex", flexDirection: "column" }}>
+            <HighlightGrid data={weather} />
+          </div>
+
+        </div>
+
       </main>
     </div>
   );
